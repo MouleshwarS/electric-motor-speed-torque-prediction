@@ -5,7 +5,7 @@ Designed ML and Deep Learning models with optimal hyperparameters to predict the
 - `EM_Data_EDA.ipynb` — Exploratory data analysis and feature correlation study of the PMSM sensor dataset.
 - `notebooks/speed_prediction/` — Benchmarking notebooks (`LR`, `EN`, `SGDR`, `DTR`, `RFR`, `HGBR`, `PyTorch_NN`) for motor speed prediction.
 - `notebooks/torque_prediction/` — Benchmarking notebooks (`LR`, `EN`, `SGDR`, `DTR`, `RFR`, `HGBR`, `PyTorch_NN`) for motor torque prediction.
-- `speed-torque-app/` — Standalone Gradio web applications (`speed-pred-app.py`, `torque-pred-app.py`) alongside trained PyTorch Neural Network weights (`.pth`) and `StandardScaler` preprocessing artifacts (`.joblib`).
+- `speed-torque-app/` — Standalone Gradio web applications (`speed-pred-app.py`, `torque-pred-app.py`), dependency manifest (`requirements.txt`), trained PyTorch Neural Network weights (`.pth`), and `StandardScaler` preprocessing files (`.joblib`).
 
 ## Dataset Description
 The dataset contains continuous-valued sensor measurements capturing the operational parameters of a permanent magnet synchronous motor (PMSM), including voltage and current components, motor component temperatures, and ambient/coolant temperatures, along with corresponding values for speed and torque.
