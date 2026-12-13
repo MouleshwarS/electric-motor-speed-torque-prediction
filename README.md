@@ -9,8 +9,8 @@ Designed ML and Deep Learning models with optimal hyperparameters to predict the
 
 ## Dataset Description
 The dataset contains continuous-valued sensor measurements capturing the operational parameters of a permanent magnet synchronous motor (PMSM), including voltage and current components, motor component temperatures, and ambient/coolant temperatures, along with corresponding values for speed and torque.
-- **Title:** Electric Motor Temperature
-- **URL:** https://www.kaggle.com/datasets/wkirgsn/electric-motor-temperature
+
+[Electric Motor Temperature (Kaggle)](https://www.kaggle.com/datasets/wkirgsn/electric-motor-temperature)
 
 <table>
 <thead>
