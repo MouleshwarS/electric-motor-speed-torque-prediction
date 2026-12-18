@@ -3,6 +3,7 @@ import tempfile
 
 import gradio as gr
 from gradio.themes import Base
+from gradio.themes.utils import colors, fonts, sizes
 import joblib
 import matplotlib
 
@@ -32,6 +33,8 @@ feature_stats = pp_files["feature_stats"]
 torque_stats = pp_files.get(
     "target_stats", {"min": -250.0, "median": 10.0, "max": 260.0}
 )
+
+PAGE_SIZE = 50
 
 
 class MotorTorqueNN(nn.Module):
@@ -106,16 +109,16 @@ def _build_derived_cards_html(vals: dict[str, float], pred_torque: float) -> str
     card_items = "".join(
         f"""
         <div style="background: var(--background-fill-secondary); border: 1px solid var(--border-color-primary);
-                    border-radius: 8px; padding: 10px 14px; text-align: center;">
-            <div style="font-size: 0.78rem; color: var(--body-text-color-subdued); font-weight: 600;">{title}</div>
-            <div style="font-size: 1.05rem; font-weight: 700; margin-top: 2px;">{val}</div>
+                    border-radius: 8px; padding: 12px 14px; text-align: center;">
+            <div style="font-size: 0.9rem; color: var(--body-text-color-subdued); font-weight: 600;">{title}</div>
+            <div style="font-size: 1.15rem; font-weight: 700; margin-top: 3px;">{val}</div>
         </div>
         """
         for title, val in cards
     )
 
     return f"""
-    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 10px; margin-top: 8px;">
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-top: 8px;">
         {card_items}
     </div>
     """
@@ -185,21 +188,82 @@ def sweep_parameter(sweep_col: str, *slider_values: float):
     return fig
 
 
+def get_page_slice(df_preview: pd.DataFrame | None, page_idx: int):
+    if df_preview is None or len(df_preview) == 0:
+        return (
+            pd.DataFrame(),
+            0,
+            "<div style='text-align:center; padding-top:6px;'><b>Showing 0 predictions</b></div>",
+            gr.update(interactive=False),
+            gr.update(interactive=False),
+        )
+
+    total_rows = len(df_preview)
+    total_pages = max(1, (total_rows + PAGE_SIZE - 1) // PAGE_SIZE)
+    page_idx = max(0, min(page_idx, total_pages - 1))
+
+    start = page_idx * PAGE_SIZE
+    end = min(start + PAGE_SIZE, total_rows)
+    page_df = df_preview.iloc[start:end]
+
+    status = (
+        f"<div style='text-align:center; padding-top:6px;'>"
+        f"Showing <b>{start + 1:,}–{end:,}</b> of <b>{total_rows:,}</b> predictions "
+        f"&nbsp;|&nbsp; Page <b>{page_idx + 1}</b> / <b>{total_pages}</b>"
+        f"</div>"
+    )
+    return (
+        page_df,
+        page_idx,
+        status,
+        gr.update(interactive=page_idx > 0),
+        gr.update(interactive=page_idx < total_pages - 1),
+    )
+
+
+def go_prev_page(df_preview: pd.DataFrame | None, page_idx: int):
+    return get_page_slice(df_preview, page_idx - 1)
+
+
+def go_next_page(df_preview: pd.DataFrame | None, page_idx: int):
+    return get_page_slice(df_preview, page_idx + 1)
+
+
 def predict_batch(csv_file):
     if csv_file is None:
-        return None, "Please upload a CSV file.", None
+        return (
+            None,
+            "Please upload a CSV file.",
+            None,
+            None,
+            0,
+            pd.DataFrame(),
+            "<div style='text-align:center; padding-top:6px;'>Run batch inference to view predictions.</div>",
+            gr.update(interactive=False),
+            gr.update(interactive=False),
+        )
 
     csv_path = csv_file if isinstance(csv_file, str) else csv_file.name
     batch_df = pd.read_csv(csv_path)
 
     missing_cols = [c for c in feature_names if c not in batch_df.columns]
     if missing_cols:
-        return None, f"Error: Missing columns {missing_cols}", None
+        return (
+            None,
+            f"Error: Missing columns {missing_cols}",
+            None,
+            None,
+            0,
+            pd.DataFrame(),
+            "<div style='text-align:center; padding-top:6px;'><b>Showing 0 predictions</b></div>",
+            gr.update(interactive=False),
+            gr.update(interactive=False),
+        )
 
     X_batch = batch_df[feature_names].to_numpy(dtype=np.float32)
     preds = _infer_array(X_batch)
 
-    batch_df["Predicted_Motor_Torque_Nm"] = np.round(preds, 4)
+    batch_df["Predicted_Motor_Torque_Nm"] = np.round(preds.astype(np.float64), 4)
     output_csv_path = str(Path(tempfile.gettempdir()) / "torque_batch_predictions.csv")
     batch_df.to_csv(output_csv_path, index=False)
 
@@ -216,9 +280,9 @@ def predict_batch(csv_file):
         mae = mean_absolute_error(y_true, preds)
         r2 = r2_score(y_true, preds)
         summary = (
-            f"**Evaluated {len(batch_df)} samples** | "
+            f"**Evaluated {len(batch_df):,} samples** | "
             f"**MSE:** {mse:.4f} | **RMSE:** {rmse:.4f} | "
-            f"**MAE:** {mae:.4f} | **$R^2$:** {r2:.4f}"
+            f"**MAE:** {mae:.4f} | **R²:** {r2:.4f}"
         )
 
         fig = plt.figure(figsize=(11, 7))
@@ -278,20 +342,47 @@ def predict_batch(csv_file):
 
     plt.tight_layout()
     plt.close(fig)
-    return output_csv_path, summary, fig
+
+    df_preview = batch_df.reset_index(drop=True)
+    page_df, page_idx, status, prev_upd, next_upd = get_page_slice(df_preview, 0)
+
+    return (
+        output_csv_path,
+        summary,
+        fig,
+        df_preview,
+        page_idx,
+        page_df,
+        status,
+        prev_upd,
+        next_upd,
+    )
 
 
 init_vals = [feature_stats[col]["median"] for col in feature_names]
 init_torque, init_cards, init_gauge = predict_single(*init_vals)
 
 em_theme = Base(
-    primary_hue="amber",
-    secondary_hue="slate",
-    neutral_hue="slate",
+    primary_hue=colors.amber,
+    secondary_hue=colors.slate,
+    neutral_hue=colors.slate,
+    text_size=sizes.text_lg,
+    font=[
+        fonts.GoogleFont("Inter"),
+        "ui-sans-serif",
+        "system-ui",
+        "sans-serif",
+    ],
+    font_mono=[
+        fonts.GoogleFont("IBM Plex Mono"),
+        "ui-monospace",
+        "SFMono-Regular",
+        "monospace",
+    ],
 )
 
-with gr.Blocks(title="Motor Torque Predictor") as demo:
-    gr.Markdown("# Electric Motor Torque (Nm) Predictor")
+with gr.Blocks(title="Electric Motor Torque Predictor") as demo:
+    gr.Markdown("# Electric Motor Torque Predictor")
     gr.Markdown(
         "Simulate motor torque from operating parameters, inspect parameter sensitivity sweeps, "
         "or upload a telemetry CSV for batch evaluation."
@@ -375,15 +466,53 @@ with gr.Blocks(title="Motor Torque Predictor") as demo:
         trace_plot = gr.Plot()
         download_csv = gr.File(label="Download Predictions CSV")
 
+        batch_df_state = gr.State(value=None)
+        batch_page_state = gr.State(value=0)
+
+        with gr.Row():
+            prev_page_btn = gr.Button(
+                f"← Previous {PAGE_SIZE}", size="sm", scale=1, interactive=False
+            )
+            page_status = gr.Markdown(
+                "<div style='text-align:center; padding-top:6px;'>Run batch inference to view predictions.</div>"
+            )
+            next_page_btn = gr.Button(
+                f"Next {PAGE_SIZE} →", size="sm", scale=1, interactive=False
+            )
+
+        batch_preview = gr.Dataframe(label="Predictions Preview")
+
         batch_btn.click(
             fn=predict_batch,
             inputs=file_input,
-            outputs=[download_csv, metrics_md, trace_plot],
+            outputs=[
+                download_csv,
+                metrics_md,
+                trace_plot,
+                batch_df_state,
+                batch_page_state,
+                batch_preview,
+                page_status,
+                prev_page_btn,
+                next_page_btn,
+            ],
+        )
+        prev_page_btn.click(
+            fn=go_prev_page,
+            inputs=[batch_df_state, batch_page_state],
+            outputs=[batch_preview, batch_page_state, page_status, prev_page_btn, next_page_btn],
+        )
+        next_page_btn.click(
+            fn=go_next_page,
+            inputs=[batch_df_state, batch_page_state],
+            outputs=[batch_preview, batch_page_state, page_status, prev_page_btn, next_page_btn],
         )
 
 if __name__ == "__main__":
-    demo.launch(theme=em_theme, 
-                server_name="127.0.0.1",
-                server_port=7860,
-                inbrowser=True,
-                pwa=True)
+    demo.launch(
+        theme=em_theme,
+        server_name="127.0.0.1",
+        server_port=7860,
+        inbrowser=True,
+        pwa=True,
+    )
